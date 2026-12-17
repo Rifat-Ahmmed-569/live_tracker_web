@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bots Bangla — GPS Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0e14;
+    --surface: #111620;
+    --border: #1e2736;
+    --accent: #00e5a0;
+    --accent-dim: rgba(0,229,160,0.12);
+    --accent-glow: rgba(0,229,160,0.35);
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Inter', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+
+  .logo-text {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--text);
+    letter-spacing: 0.5px;
+  }
+
+  .logo-sub {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: var(--mono);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.3s;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: all 0.3s;
+  }
+
+  .status-pill.connecting .status-dot { background: var(--warn); animation: pulse-warn 1s infinite; }
+  .status-pill.connected .status-dot { background: var(--accent); animation: pulse-green 2s infinite; }
+  .status-pill.connected { border-color: var(--accent-glow); color: var(--accent); }
+  .status-pill.error .status-dot { background: var(--danger); }
+  .status-pill.error { border-color: rgba(239,68,68,0.4); color: var(--danger); }
+
+  @keyframes pulse-green {
+    0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+    50% { box-shadow: 0 0 0 4px transparent; }
+  }
+  @keyframes pulse-warn {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+  }
+
+  /* MAIN LAYOUT */
+  .main {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    flex: 1;
+    overflow: hidden;
+    height: calc(100vh - 61px);
+  }
+
+  /* SIDEBAR */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 16px 18px 8px;
+  }
+
+  /* STAT CARDS */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 0 12px 12px;
+  }
+
+  .stat-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    transition: border-color 0.3s;
+  }
+
+  .stat-card.highlight {
+    grid-column: 1 / -1;
+    border-color: var(--accent-glow);
+    background: var(--accent-dim);
+  }
+
+  .stat-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+  }
+
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  .stat-card.highlight .stat-value {
+    font-size: 13px;
+    color: var(--accent);
+    word-break: break-all;
+  }
+
+  .stat-unit {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 3px;
+    font-family: var(--mono);
+  }
+
+  /* COORDS */
+  .coord-block {
+    padding: 0 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .coord-row {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .coord-key {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .coord-val {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  /* SIGNAL BARS */
+  .signal-block {
+    padding: 0 12px 12px;
+  }
+
+  .signal-bar-wrap {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+
+  .signal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .signal-label { font-size: 12px; color: var(--muted); }
+  .signal-count { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--accent); }
+
+  .sat-icons {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .sat-icon {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--border);
+    transition: background 0.4s;
+  }
+
+  .sat-icon.active { background: var(--accent); }
+
+  /* HDOP METER */
+  .hdop-track {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-top: 10px;
+    overflow: hidden;
+  }
+
+  .hdop-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: width 0.6s ease, background 0.4s;
+    width: 0%;
+  }
+
+  /* INTERNET badge */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-family: var(--mono);
+    font-weight: 600;
+    margin: 0 12px 12px;
+  }
+
+  .badge.online { background: rgba(0,229,160,0.1); color: var(--accent); border: 1px solid var(--accent-glow); }
+  .badge.offline { background: rgba(239,68,68,0.1); color: var(--danger); border: 1px solid rgba(239,68,68,0.3); }
+
+  /* TIMESTAMP */
+  .timestamp-block {
+    padding: 0 12px 16px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .timestamp-block span {
+    color: var(--text);
+  }
+
+  /* TRAIL TOGGLE */
+  .trail-toggle {
+    margin: 0 12px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+    transition: border-color 0.2s;
+  }
+
+  .trail-toggle:hover { border-color: var(--accent-glow); }
+
+  .toggle-switch {
+    width: 36px; height: 20px;
+    background: var(--border);
+    border-radius: 10px;
+    position: relative;
+    transition: background 0.3s;
+    flex-shrink: 0;
+  }
+
+  .toggle-switch::after {
+    content: '';
+    position: absolute;
+    width: 14px; height: 14px;
+    background: white;
+    border-radius: 50%;
+    top: 3px; left: 3px;
+    transition: transform 0.3s;
+  }
+
+  .toggle-switch.on { background: var(--accent); }
+  .toggle-switch.on::after { transform: translateX(16px); }
+
+  /* CLEAR BTN */
+  .clear-btn {
+    margin: 0 12px 16px;
+    padding: 9px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 12px;
+    font-family: var(--mono);
+    cursor: pointer;
+    width: calc(100% - 24px);
+    transition: all 0.2s;
+    letter-spacing: 0.5px;
+  }
+
+  .clear-btn:hover { border-color: var(--danger); color: var(--danger); }
+
+  /* RAW LOG */
+  .raw-section { border-top: 1px solid var(--border); padding-top: 4px; }
+
+  .raw-log {
+    margin: 0 12px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #4ade80;
+    max-height: 120px;
+    overflow-y: auto;
+    word-break: break-all;
+    white-space: pre-wrap;
+    line-height: 1.6;
+  }
+
+  /* MAP */
+  #map {
+    width: 100%;
+    height: 100%;
+    background: #0d1117;
+  }
+
+  /* WAITING OVERLAY */
+  #waiting {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,14,20,0.85);
+    z-index: 999;
+    backdrop-filter: blur(4px);
+    gap: 14px;
+  }
+
+  .waiting-ping {
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    animation: ping-out 1.5s ease-out infinite;
+    position: relative;
+  }
+
+  .waiting-ping::after {
+    content: '📡';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    animation: none;
+  }
+
+  @keyframes ping-out {
+    0% { transform: scale(0.9); opacity: 1; box-shadow: 0 0 0 0 var(--accent-glow); }
+    100% { transform: scale(1.4); opacity: 0.3; box-shadow: 0 0 0 24px transparent; }
+  }
+
+  #waiting p {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  /* MAP CONTAINER */
+  .map-wrap {
+    position: relative;
+    flex: 1;
+  }
+
+  /* MOBILE */
+  @media (max-width: 640px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .sidebar { max-height: 45vh; }
+    #map { height: 100%; }
+    .stat-grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🛰️</div>
+    <div>
+      <div class="logo-text">BOTS BANGLA</div>
+      <div class="logo-sub">GPS Live Tracker</div>
+    </div>
+  </div>
+  <div class="status-pill connecting" id="statusPill">
+    <div class="status-dot"></div>
+    <span id="statusText">Connecting…</span>
+  </div>
+</header>
+
+<div class="main">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <div class="section-label">Position</div>
+    <div class="coord-block">
+      <div class="coord-row">
+        <span class="coord-key">LAT</span>
+        <span class="coord-val" id="lat">—</span>
+      </div>
+      <div class="coord-row">
+        <span class="coord-key">LON</span>
+        <span class="coord-val" id="lon">—</span>
+      </div>
+    </div>
+
+    <div class="section-label">Telemetry</div>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">Speed</div>
+        <div class="stat-value" id="speed">—</div>
+        <div class="stat-unit">km/h</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Heading</div>
+        <div class="stat-value" id="heading">—</div>
+        <div class="stat-unit">degrees</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Altitude</div>
+        <div class="stat-value" id="alt">—</div>
+        <div class="stat-unit">m (MSL)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Device ID</div>
+        <div class="stat-value" id="devid" style="font-size:15px">—</div>
+        <div class="stat-unit">tracker</div>
+      </div>
+      <div class="stat-card highlight">
+        <div class="stat-label">Last Packet</div>
+        <div class="stat-value" id="ts">Waiting for data…</div>
+      </div>
+    </div>
+
+    <div class="section-label">Signal Quality</div>
+    <div class="signal-block">
+      <div class="signal-bar-wrap">
+        <div class="signal-row">
+          <span class="signal-label">Satellites</span>
+          <span class="signal-count" id="satCount">0</span>
+        </div>
+        <div class="sat-icons" id="satIcons">
+          <!-- rendered by JS -->
+        </div>
+        <div class="hdop-track">
+          <div class="hdop-fill" id="hdopFill"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:5px">
+          <span style="font-size:10px;color:var(--muted);font-family:var(--mono)">HDOP</span>
+          <span style="font-size:10px;color:var(--muted);font-family:var(--mono)" id="hdopVal">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="internetBadge" class="badge" style="display:none"></div>
+
+    <div class="section-label">Trail</div>
+    <div class="trail-toggle" id="trailToggle" onclick="toggleTrail()">
+      <div class="toggle-switch on" id="trailSwitch"></div>
+      Show path trail
+    </div>
+    <button class="clear-btn" onclick="clearTrail()">✕ Clear Trail</button>
+
+    <div class="raw-section">
+      <div class="section-label">Raw Payload</div>
+      <div class="raw-log" id="rawLog">// Waiting for MQTT data…</div>
+    </div>
+
+  </div>
+
+  <!-- MAP -->
+  <div class="map-wrap">
+    <div id="waiting">
+      <div class="waiting-ping"></div>
+      <p>Waiting for GPS signal…</p>
+    </div>
+    <div id="map"></div>
+  </div>
+</div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────────
+const BROKER   = 'wss://broker.hivemq.com:8884/mqtt';
+const TOPIC    = 'tracker/gps/test';
+const MAX_TRAIL = 500;
+
+// ─── STATE ────────────────────────────────────────────────
+let map, marker, trail, trailEnabled = true;
+let trailPoints = [];
+let client;
+
+// ─── MAP INIT ─────────────────────────────────────────────
+map = L.map('map', { zoomControl: true, attributionControl: true })
+       .setView([23.8, 90.4], 17);
+
+// Tile layers
+const tileLayers = {
+  'Satellite + Roads': L.tileLayer(
+    'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    { subdomains: '0123', maxZoom: 22, maxNativeZoom: 21, attribution: '© Google' }
+  ),
+  'Roads Only': L.tileLayer(
+    'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    { subdomains: '0123', maxZoom: 22, maxNativeZoom: 21, attribution: '© Google' }
+  ),
+  'OpenStreetMap': L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 19, attribution: '© OpenStreetMap contributors' }
+  ),
+  'Dark': L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    { maxZoom: 19, attribution: '© CartoDB' }
+  )
+};
+
+// Start with satellite hybrid (most precise)
+tileLayers['Satellite + Roads'].addTo(map);
+L.control.layers(tileLayers, {}, { position: 'topright', collapsed: false }).addTo(map);
+
+// Custom marker (heading arrow)
+function makeMarkerHtml(headingDeg) {
+  return `
+  <div style="position:relative;width:36px;height:36px;">
+    <div style="
+      position:absolute;top:50%;left:50%;
+      transform:translate(-50%,-50%) rotate(${headingDeg}deg);
+      width:0;height:0;
+      border-left:7px solid transparent;
+      border-right:7px solid transparent;
+      border-bottom:18px solid #00e5a0;
+      filter:drop-shadow(0 0 4px #00e5a0);
+      margin-top:-14px;
+    "></div>
+    <div style="
+      position:absolute;top:50%;left:50%;
+      transform:translate(-50%,-50%);
+      width:14px;height:14px;
+      background:#00e5a0;
+      border-radius:50%;
+      border:2.5px solid #fff;
+      box-shadow:0 0 0 0 rgba(0,229,160,0.7);
+      animation:markerPulse 1.5s ease-out infinite;
+    "></div>
+  </div>
+  <style>
+    @keyframes markerPulse{
+      0%{box-shadow:0 0 0 0 rgba(0,229,160,0.7)}
+      100%{box-shadow:0 0 0 14px transparent}
+    }
+  </style>`;
+}
+
+const pulsingIcon = L.divIcon({
+  className: '',
+  html: makeMarkerHtml(0),
+  iconSize: [36, 36],
+  iconAnchor: [18, 18]
+});
+
+marker = L.marker([23.8, 90.4], { icon: pulsingIcon });
+trail  = L.polyline([], { color: '#00e5a0', weight: 3.5, opacity: 0.8, lineJoin: 'round', lineCap: 'round' }).addTo(map);
+
+let firstFix = true;
+
+// ─── MQTT ─────────────────────────────────────────────────
+function connect() {
+  setStatus('connecting', 'Connecting…');
+
+  const clientId = 'bb_tracker_' + Math.random().toString(16).slice(2, 8);
+
+  client = mqtt.connect(BROKER, {
+    clientId,
+    clean: true,
+    reconnectPeriod: 3000,
+    connectTimeout: 10000
+  });
+
+  client.on('connect', () => {
+    setStatus('connected', 'Live');
+    client.subscribe(TOPIC, { qos: 0 }, (err) => {
+      if (err) setStatus('error', 'Subscribe failed');
+    });
+  });
+
+  client.on('message', (topic, payload) => {
+    try {
+      const d = JSON.parse(payload.toString());
+      handleData(d, payload.toString());
+    } catch(e) {
+      document.getElementById('rawLog').textContent = '// Parse error: ' + payload.toString();
+    }
+  });
+
+  client.on('error',       (e) => setStatus('error', 'Error'));
+  client.on('reconnect',   ()  => setStatus('connecting', 'Reconnecting…'));
+  client.on('offline',     ()  => setStatus('error', 'Offline'));
+}
+
+// ─── DATA HANDLER ─────────────────────────────────────────
+function handleData(d, raw) {
+  // Accept both payload formats (short names from the SIM900A firmware)
+  if (Array.isArray(d.modelList)) d = d.modelList[d.modelList.length - 1] ?? {};
+  d = {
+    ...d,
+    latitude: d.latitude ?? d.lat,
+    longitude: d.longitude ?? d.lng,
+    speed_kmph: d.speed_kmph ?? d.spd,
+    satellite_count: d.satellite_count ?? d.sat,
+    timestamp: d.timestamp ?? d.t,
+    deviceId: d.deviceId ?? d.id ?? d.username
+  };
+
+  const lat = parseFloat(d.latitude);
+  const lon = parseFloat(d.longitude);
+  if (isNaN(lat) || isNaN(lon)) return;
+
+  // Hide waiting overlay
+  const w = document.getElementById('waiting');
+  if (w) w.style.display = 'none';
+
+  // Coords
+  document.getElementById('lat').textContent = lat.toFixed(7);
+  document.getElementById('lon').textContent = lon.toFixed(7);
+
+  // Telemetry
+  document.getElementById('speed').textContent   = parseFloat(d.speed_kmph   ?? 0).toFixed(2);
+  document.getElementById('heading').textContent = d.heading_deg == null ? '—' : parseFloat(d.heading_deg).toFixed(1);
+  document.getElementById('alt').textContent     = d.altitude_msl == null ? '—' : parseFloat(d.altitude_msl).toFixed(1);
+  document.getElementById('devid').textContent   = d.deviceId ?? '—';
+
+  // Timestamp
+  if (d.timestamp) {
+    const dt = new Date(d.timestamp);
+    document.getElementById('ts').textContent =
+      dt.toLocaleTimeString('en-GB', { hour12: false }) + ' UTC';
+  }
+
+  // v4 payload: visitDate is already local time, so show it as sent
+  if (!d.timestamp && d.visitDate) {
+    document.getElementById('ts').textContent = d.visitDate;
+  }
+
+  // Satellites
+  const sats = parseInt(d.satellite_count ?? 0);
+  document.getElementById('satCount').textContent = sats;
+  renderSatIcons(sats);
+
+  // HDOP (lower = better; 1.0 perfect, 5+ poor)
+  const hdop = parseFloat(d.hdop ?? 99);
+  document.getElementById('hdopVal').textContent = d.hdop == null ? '—' : hdop.toFixed(1);
+  const hdopPct = d.hdop == null ? 0 : Math.max(0, Math.min(100, (1 / hdop) * 100));
+  const fill = document.getElementById('hdopFill');
+  fill.style.width = hdopPct + '%';
+  fill.style.background = hdop <= 1.5 ? '#00e5a0' : hdop <= 3 ? '#f59e0b' : '#ef4444';
+
+  // Internet badge
+  const badge = document.getElementById('internetBadge');
+  badge.style.display = d.internet_available == null ? 'none' : 'inline-flex';
+  if (d.internet_available) {
+    badge.className = 'badge online';
+    badge.innerHTML = '🟢 Device internet: Online';
+  } else {
+    badge.className = 'badge offline';
+    badge.innerHTML = '🔴 Device internet: Offline';
+  }
+
+  // Raw log
+  document.getElementById('rawLog').textContent = JSON.stringify(d, null, 2);
+
+  // Map
+  const latlng = [lat, lon];
+  marker.setLatLng(latlng);
+  if (!map.hasLayer(marker)) marker.addTo(map);
+
+  if (firstFix) {
+    map.setView(latlng, 18, { animate: true });
+    firstFix = false;
+  } else {
+    map.panTo(latlng, { animate: true, duration: 0.5 });
+  }
+
+  // Trail
+  if (trailEnabled) {
+    trailPoints.push(latlng);
+    if (trailPoints.length > MAX_TRAIL) trailPoints.shift();
+    trail.setLatLngs(trailPoints);
+  }
+}
+
+// ─── SAT ICONS ────────────────────────────────────────────
+function renderSatIcons(count) {
+  const wrap = document.getElementById('satIcons');
+  wrap.innerHTML = '';
+  for (let i = 0; i < 12; i++) {
+    const d = document.createElement('div');
+    d.className = 'sat-icon' + (i < count ? ' active' : '');
+    wrap.appendChild(d);
+  }
+}
+
+// ─── TRAIL TOGGLE ─────────────────────────────────────────
+function toggleTrail() {
+  trailEnabled = !trailEnabled;
+  document.getElementById('trailSwitch').className = 'toggle-switch' + (trailEnabled ? ' on' : '');
+  if (!trailEnabled) { trail.setLatLngs([]); trailPoints = []; }
+}
+
+function clearTrail() {
+  trailPoints = [];
+  trail.setLatLngs([]);
+}
+
+// ─── STATUS ───────────────────────────────────────────────
+function setStatus(cls, text) {
+  const pill = document.getElementById('statusPill');
+  pill.className = 'status-pill ' + cls;
+  document.getElementById('statusText').textContent = text;
+}
+
+// ─── START ────────────────────────────────────────────────
+renderSatIcons(0);
+connect();
+</script>
+</body>
+</html>
